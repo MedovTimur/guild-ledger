@@ -1,0 +1,153 @@
+
+!@sails: 1.0.0
+
+service Audit@0x4bbd412d87b17bff {
+    functions {
+        @query
+        AuditTrail(limit: u32) -> [AuditRecord];
+        @query
+        Snapshot() -> GuildSnapshot;
+        @query
+        Version() -> String;
+    }
+    types {
+        enum AuditAction {
+            MemberJoined,
+            RoleChanged,
+            ReputationChanged,
+            BucketOpened,
+            GrantIssued,
+        }
+        struct AuditRecord {
+            actor: ActorId,
+            action: AuditAction,
+            block: u32,
+            note: String,
+        }
+        struct GuildSnapshot {
+            founder: ActorId,
+            members: u32,
+            active_members: u32,
+            buckets: u32,
+            total_budget: u128,
+            total_spent: u128,
+            audit_records: u32,
+        }
+    }
+}
+
+service Members@0x5cc3bfd99ee41967 {
+    extends {
+        Audit@0x4bbd412d87b17bff,
+    }
+    events {
+        Joined {
+            account: ActorId,
+            handle: String,
+        },
+        ReputationChanged {
+            account: ActorId,
+            delta: i32,
+            reputation: u32,
+        },
+        RoleChanged {
+            account: ActorId,
+            role: GuildRole,
+        },
+    }
+    functions {
+        AdjustReputation(account: ActorId, delta: i32) -> MemberProfile throws GuildError;
+        Join(handle: String) -> MemberProfile throws GuildError;
+        @query
+        List() -> [MemberProfile];
+        SetRole(account: ActorId, role: GuildRole) -> MemberProfile throws GuildError;
+    }
+    types {
+        enum GuildError {
+            AlreadyMember,
+            MemberLimitReached,
+            MemberNotFound,
+            BucketNotFound,
+            InsufficientBudget,
+            InvalidAmount,
+            Unauthorized,
+        }
+        enum GuildRole {
+            Founder,
+            Steward,
+            Builder,
+            Guest,
+        }
+        struct MemberProfile {
+            account: ActorId,
+            handle: String,
+            role: GuildRole,
+            reputation: u32,
+            joined_at: u32,
+            active: bool,
+        }
+    }
+}
+
+service Treasury@0xe48cf92713044ffe {
+    extends {
+        Audit@0x4bbd412d87b17bff,
+    }
+    events {
+        BucketOpened {
+            bucket_id: u32,
+            label: String,
+            budget: u128,
+        },
+        GrantIssued {
+            bucket_id: u32,
+            recipient: ActorId,
+            amount: u128,
+        },
+    }
+    functions {
+        @query
+        Buckets() -> [TreasuryBucket];
+        @query
+        GrantHistory(recipient: Option<ActorId>) -> [GrantReceipt];
+        IssueGrant(bucket_id: u32, recipient: ActorId, amount: u128, memo: String) -> GrantReceipt throws GuildError;
+        OpenBucket(label: String, budget: u128, steward: ActorId) -> TreasuryBucket throws GuildError;
+    }
+    types {
+        struct GrantReceipt {
+            bucket_id: u32,
+            recipient: ActorId,
+            amount: u128,
+            memo: String,
+            block: u32,
+        }
+        enum GuildError {
+            AlreadyMember,
+            MemberLimitReached,
+            MemberNotFound,
+            BucketNotFound,
+            InsufficientBudget,
+            InvalidAmount,
+            Unauthorized,
+        }
+        struct TreasuryBucket {
+            id: u32,
+            label: String,
+            budget: u128,
+            spent: u128,
+            steward: ActorId,
+        }
+    }
+}
+
+program GuildLedger {
+    constructors {
+        Create(founder_handle: String);
+        Seeded(founder: ActorId, founder_handle: String);
+    }
+    services {
+        Audit@0x4bbd412d87b17bff,
+        Members@0x5cc3bfd99ee41967,
+        Treasury@0xe48cf92713044ffe,
+    }
+}
